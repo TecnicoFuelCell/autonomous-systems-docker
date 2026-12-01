@@ -137,6 +137,32 @@ RUN python3 -m pip install --no-deps \
       ultralytics \
       ultralytics-thop
 
+# Depth Anything 3 for the perception package, from a pinned commit (the PyPI
+# release is stale).
+# pycolmap has no aarch64 wheel and only the COLMAP exporter uses it, but the
+# api imports that module eagerly, so a stub stands in for it.
+ARG DA3_COMMIT=3d835ec1a5802d64a8b8b15f817a1ab54809bfe4
+RUN python3 -m pip install --no-deps \
+      "git+https://github.com/ByteDance-Seed/Depth-Anything-3@${DA3_COMMIT}" && \
+    python3 -m pip install \
+      "numpy==1.26.4" \
+      addict \
+      einops \
+      evo \
+      huggingface_hub \
+      imageio \
+      "moviepy==1.0.3" \
+      omegaconf \
+      plyfile \
+      safetensors \
+      trimesh && \
+    site=$(python3 -c "import sysconfig; print(sysconfig.get_path('purelib'))") && \
+    mkdir -p "$site/pycolmap" && \
+    printf '%s\n' \
+      'def __getattr__(name):' \
+      '    raise AttributeError("pycolmap is a stub in this image (no aarch64 wheel); COLMAP export is unavailable")' \
+      > "$site/pycolmap/__init__.py"
+
 # ROS 2 goes after the heavy layers so adding a package doesn't rebuild them.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-colcon-common-extensions \
