@@ -141,9 +141,13 @@ RUN python3 -m pip install --no-deps \
 # release is stale).
 # pycolmap has no aarch64 wheel and only the COLMAP exporter uses it, but the
 # api imports that module eagerly, so a stub stands in for it.
+# idna and decorator first get pip copies (--ignore-installed, see above): the
+# deps need versions apt doesn't have (huggingface_hub: idna>=3.18, moviepy:
+# decorator<5) and pip can't replace apt's copies.
 ARG DA3_COMMIT=3d835ec1a5802d64a8b8b15f817a1ab54809bfe4
 RUN python3 -m pip install --no-deps \
       "git+https://github.com/ByteDance-Seed/Depth-Anything-3@${DA3_COMMIT}" && \
+    python3 -m pip install --ignore-installed idna decorator && \
     python3 -m pip install \
       "numpy==1.26.4" \
       addict \
