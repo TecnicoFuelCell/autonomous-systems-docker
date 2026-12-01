@@ -54,6 +54,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     v4l-utils \
     vim \
     wget \
+    libcurl4-openssl-dev \
+    libeigen3-dev \
+    libgl1 \
+    libglib2.0-0t64 \
+    libgtsam-dev \
+    libusb-1.0-0-dev \
+    nlohmann-json3-dev \
+    libopencv-dev \
+    cmake \
+    pkg-config \
+    libopenblas-dev \
+    libjpeg-dev \
     zlib1g-dev \
     && locale-gen en_US en_US.UTF-8 \
     && rm -rf /var/lib/apt/lists/*
@@ -125,11 +137,43 @@ RUN python3 -m pip install --no-deps \
       ultralytics \
       ultralytics-thop
 
+# Depth Anything 3 for the perception package, from a pinned commit (the PyPI
+# release is stale).
+# pycolmap has no aarch64 wheel and only the COLMAP exporter uses it, but the
+# api imports that module eagerly, so a stub stands in for it.
+# idna and decorator first get pip copies (--ignore-installed, see above): the
+# deps need versions apt doesn't have (huggingface_hub: idna>=3.18, moviepy:
+# decorator<5) and pip can't replace apt's copies.
+ARG DA3_COMMIT=3d835ec1a5802d64a8b8b15f817a1ab54809bfe4
+RUN python3 -m pip install --no-deps \
+      "git+https://github.com/ByteDance-Seed/Depth-Anything-3@${DA3_COMMIT}" && \
+    python3 -m pip install --ignore-installed idna decorator && \
+    python3 -m pip install \
+      "numpy==1.26.4" \
+      addict \
+      einops \
+      evo \
+      huggingface_hub \
+      imageio \
+      "moviepy==1.0.3" \
+      omegaconf \
+      plyfile \
+      safetensors \
+      trimesh && \
+    site=$(python3 -c "import sysconfig; print(sysconfig.get_path('purelib'))") && \
+    mkdir -p "$site/pycolmap" && \
+    printf '%s\n' \
+      'def __getattr__(name):' \
+      '    raise AttributeError("pycolmap is a stub in this image (no aarch64 wheel); COLMAP export is unavailable")' \
+      > "$site/pycolmap/__init__.py"
+
 # ROS 2 goes after the heavy layers so adding a package doesn't rebuild them.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-colcon-common-extensions \
     python3-rosdep \
     python3-vcstool \
+    ros-${ROS_DISTRO}-ament-index-cpp \
+    ros-${ROS_DISTRO}-controller-manager \
     ros-${ROS_DISTRO}-compressed-depth-image-transport \
     ros-${ROS_DISTRO}-compressed-image-transport \
     ros-${ROS_DISTRO}-controller-manager \
@@ -144,11 +188,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-${ROS_DISTRO}-joy \
     ros-${ROS_DISTRO}-nav-msgs \
     ros-${ROS_DISTRO}-nmea-msgs \
+    ros-${ROS_DISTRO}-rclcpp-components \
     ros-${ROS_DISTRO}-robot-localization \
     ros-${ROS_DISTRO}-robot-state-publisher \
     ros-${ROS_DISTRO}-ros-base \
     ros-${ROS_DISTRO}-rosbridge-server \
     ros-${ROS_DISTRO}-rqt-image-view \
+    ros-${ROS_DISTRO}-rtcm-msgs \
     ros-${ROS_DISTRO}-rviz2 \
     ros-${ROS_DISTRO}-sensor-msgs \
     ros-${ROS_DISTRO}-std-msgs \
@@ -169,6 +215,31 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-${ROS_DISTRO}-ros2-controllers \
     && rm -rf /var/lib/apt/lists/*
 
+# ---------------------------------------------------------------------------
+# Sensor drivers built from source.#
+# They are installed into /opt/sensor_ws/install instead of being vendored
+# into the vehicle repository, which keeps the vehicle workspace clean.
+# ---------------------------------------------------------------------------
+ARG XSENS_MTI_COMMIT=6a35755f3c6e2c9091940e069ee18d6580297840
+ARG UBLOX_ZEDX20D_COMMIT=3f1b485d980cd4c4cefbde34a7d6e9729fbe57fa
+
+RUN mkdir -p /opt/sensor_ws/src \
+    && git clone https://github.com/bluespace-ai/bluespace_ai_xsens_ros_mti_driver.git \
+         /opt/sensor_ws/src/xsens_mti \
+    && git -C /opt/sensor_ws/src/xsens_mti checkout ${XSENS_MTI_COMMIT} \
+    && git clone https://github.com/MonKey-Robotics/ublox_zedx20d.git \
+         /opt/sensor_ws/src/ublox_zedx20d \
+    && git -C /opt/sensor_ws/src/ublox_zedx20d checkout ${UBLOX_ZEDX20D_COMMIT} \
+    && . /opt/ros/${ROS_DISTRO}/setup.sh \
+    && cd /opt/sensor_ws \
+    && colcon build --merge-install --install-base install \
+         --cmake-args -DCMAKE_BUILD_TYPE=Release \
+    && rm -rf /opt/sensor_ws/src /opt/sensor_ws/build /opt/sensor_ws/log
+
+# Make the sensor overlay available to login shells and `jetson docker enter`.
+RUN printf '[[ -f /opt/sensor_ws/install/setup.bash ]] && source /opt/sensor_ws/install/setup.bash\n' \
+      > /etc/profile.d/sensor_ws.sh
+
 RUN (rosdep init || true) && rosdep update
 
 WORKDIR $WORKSPACE
@@ -177,4 +248,4 @@ COPY .bashrc.example /etc/tfc/ros2.bashrc
 RUN printf '[[ -f /etc/tfc/ros2.bashrc ]] && source /etc/tfc/ros2.bashrc\n' >> /root/.bashrc \
     && echo "source /opt/ros/${ROS_DISTRO}/setup.bash" >> /root/.bashrc
 
-CMD ["bash", "-lc", "source /opt/ros/${ROS_DISTRO}/setup.bash && exec bash"]
+CMD ["bash", "-lc", "source /opt/ros/${ROS_DISTRO}/setup.bash && source /opt/sensor_ws/install/setup.bash && exec bash"]
