@@ -1,5 +1,17 @@
+# ROS2 workspace helpers — sourced on container startup. TFC_* variables are
+# injected by docker-compose.yml (from tfc_paths.env) and by `jetson docker enter`.
+[[ -f /opt/ros/${ROS_DISTRO:-jazzy}/setup.bash ]] && source /opt/ros/${ROS_DISTRO:-jazzy}/setup.bash
+[[ -f install/setup.bash ]] && source install/setup.bash
+
+ros_source() {
+  [[ -f /opt/ros/${ROS_DISTRO:-jazzy}/setup.bash ]] && source /opt/ros/${ROS_DISTRO:-jazzy}/setup.bash
+  [[ -f install/setup.bash ]] && source install/setup.bash
+}
+
+ros_build() {
+  colcon build --symlink-install "$@"
+}
+
 ros_clean() {
   rm -rf build install log
 }
-
-source install/setup.bash
