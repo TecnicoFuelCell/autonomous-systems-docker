@@ -1,0 +1,55 @@
+# Desktop counterpart of the jetson branch's docker-compose.yml, driven by the
+# same `jetson` CLI — start with:
+#
+#   jetson docker up --build                # default workspace
+#   jetson --member ~/.config/tfc/sim.env docker up   # another workspace
+#
+# No machine env file is needed on a PC: jetson resolves the ${TFC_*}
+# variables below with defaults. TFC_REPOSITORIES_DIR defaults to the directory
+# containing this repo and TFC_WS (mounted at /workspace) to
+# $TFC_REPOSITORIES_DIR/autonomous-systems-vehicle; export either to override.
+#
+# Differences from the jetson branch:
+# - No Jetson camera stack mounts (nvcam, Argus, ZED X daemon) and no fixed
+#   /dev/video* or /dev/dri devices: a PC without them would fail to start.
+#   `privileged` + the /dev bind mount still expose whatever the host has.
+# - No /opt/tfc-autonomous (TFC_ROOT) mount or tfc_paths.env: those exist for
+#   the shared Jetson. The repositories directory is mounted instead.
+
+name: ${TFC_PROJECT:-tfc-autonomous}
+
+services:
+  tfc-autonomous:
+    image: tfc-desktop-ros2-jazzy
+    build:
+      context: .
+      args:
+        ROS_DISTRO: ${ROS_DISTRO:-jazzy}
+        WORKSPACE: /workspace
+        TORCH_CUDA: ${TORCH_CUDA:-cu130}
+    container_name: ${TFC_CONTAINER_NAME:-tfc-autonomous}
+    privileged: true
+    runtime: nvidia
+    restart: unless-stopped
+    network_mode: host
+    stdin_open: true
+    tty: true
+    environment:
+      DISPLAY: ${DISPLAY:-}
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+      XDG_RUNTIME_DIR: /tmp/runtime-root
+    volumes:
+      - ${TFC_WS}:/workspace
+      - ${TFC_REPOSITORIES_DIR}:${TFC_REPOSITORIES_DIR}
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - /tmp:/tmp:rw
+      # Bluetooth / input hotplug: bind-mount host /dev so js*/event*/hidraw* created
+      # after `docker up` (e.g. PS4 controller pairing) propagate into container.
+      # Also share D-Bus for BlueZ (bluetoothctl) and udev for hotplug events.
+      - /dev:/dev:rw
+      - /run/dbus:/run/dbus:ro
+      - /var/run/dbus:/var/run/dbus:ro
+      - /run/udev:/run/udev:ro
+    working_dir: /workspace
+    command: bash -lc "source /opt/ros/${ROS_DISTRO:-jazzy}/setup.bash 2>/dev/null || true; [ -f install/setup.bash ] && source install/setup.bash 2>/dev/null || true; exec bash"
