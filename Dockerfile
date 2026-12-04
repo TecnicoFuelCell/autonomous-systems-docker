@@ -125,6 +125,20 @@ RUN python3 -m pip install --no-deps \
       ultralytics \
       ultralytics-thop
 
+# Video Depth Anything (metric, streaming) for the perception package, from a
+# pinned commit. Only the model package is installed: the repo's requirements
+# pin torch, NumPy and OpenCV versions that would replace the ones above. The
+# streaming module imports a top-level `utils` it doesn't use, which collides
+# with the workspace's ROS `utils` package, so that import is removed.
+ARG VDA_COMMIT=4f5ae23172ba60fd7bc11ef671cca678842c7072
+RUN python3 -m pip install --no-deps einops easydict && \
+    git clone https://github.com/DepthAnything/Video-Depth-Anything /tmp/vda && \
+    git -C /tmp/vda checkout ${VDA_COMMIT} && \
+    site=$(python3 -c "import sysconfig; print(sysconfig.get_path('purelib'))") && \
+    cp -r /tmp/vda/video_depth_anything "$site/" && \
+    sed -i '/^from utils.util import/d' "$site/video_depth_anything/video_depth_stream.py" && \
+    rm -rf /tmp/vda
+
 # ROS 2 goes after the heavy layers so adding a package doesn't rebuild them.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-colcon-common-extensions \
